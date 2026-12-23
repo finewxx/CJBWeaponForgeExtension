@@ -1,18 +1,21 @@
 using System.Text.Json;
 using HarmonyLib;
+using StardewValley;
 using StardewValley.Tools;
 
 namespace CJBWeaponForgeExtension;
 
 /// <summary>
-/// Stores the forge roll independently from the weapon's vanilla data.
-/// The effective vanilla fields are adjusted additively so the game combat
-/// code uses the affix, while this record preserves its separate identity.
+/// Stores forge affixes separately from the vanilla weapon data.
+/// Effective values are applied once to the fresh weapon instance; the original
+/// values are retained here so the tooltip can show the base stat and the new
+/// affix as two distinct lines.
 /// </summary>
 internal sealed class WeaponForgeAffixData
 {
     public const string ModDataKey = "finewxx.CJBWeaponForgeExtension/affixes";
 
+    public float BaseKnockback { get; set; }
     public int Speed { get; set; }
     public int Weight { get; set; }
     public int Defense { get; set; }
@@ -32,7 +35,7 @@ internal sealed class WeaponForgeAffixData
         {
             return JsonSerializer.Deserialize<WeaponForgeAffixData>(json);
         }
-        catch
+        catch (Exception)
         {
             return null;
         }
@@ -40,7 +43,16 @@ internal sealed class WeaponForgeAffixData
 
     public static void Apply(MeleeWeapon weapon, WeaponForgeAffixData affix)
     {
-        // Keep the affix separately, and add its effects to the original weapon values.
+        // Applying twice would duplicate every bonus. Generated weapons are fresh;
+        // fail loudly if another code path tries to apply the same record again.
+        if (weapon.modData.ContainsKey(ModDataKey))
+            throw new InvalidOperationException("Forge affixes have already been applied to this weapon.");
+
+        affix.BaseKnockback = weapon.knockback.Value;
+        weapon.modData[ModDataKey] = JsonSerializer.Serialize(affix);
+
+        // Keep the existing game combat pipeline, but retain a separate source
+        // record and original knockback for accurate split tooltip rendering.
         weapon.speed.Value += affix.Speed;
         weapon.knockback.Value = Math.Max(0f, weapon.knockback.Value + affix.Weight / 10f);
         weapon.addedDefense.Value += affix.Defense;
@@ -50,15 +62,12 @@ internal sealed class WeaponForgeAffixData
         weapon.critMultiplier.Value = Math.Max(0f, weapon.critMultiplier.Value + affix.CritPower * 0.02f);
         weapon.minDamage.Value += affix.MinDamage;
         weapon.maxDamage.Value += affix.MaxDamage;
-
-        weapon.modData[ModDataKey] = JsonSerializer.Serialize(affix);
     }
 
     public string ToTooltipLines()
     {
         var lines = new List<string>();
         Add(lines, "洗练速度", Speed);
-        Add(lines, "洗练重量", Weight);
         Add(lines, "洗练防御", Defense);
         Add(lines, "洗练精准", Precision);
         Add(lines, "洗练攻击范围", Area);
@@ -78,6 +87,8 @@ internal sealed class WeaponForgeAffixData
 
 internal static class WeaponForgeAffixPatches
 {
+    private const string KnockbackTextKey = "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14140";
+
     internal static void Apply(Harmony harmony)
     {
         var method = AccessTools.Method(typeof(MeleeWeapon), "getDescription");
@@ -91,7 +102,39 @@ internal static class WeaponForgeAffixPatches
     private static void AfterGetDescription(MeleeWeapon __instance, ref string __result)
     {
         var affix = WeaponForgeAffixData.Read(__instance);
-        if (affix is not null)
-            __result += affix.ToTooltipLines();
+        if (affix is null)
+            return;
+
+        // The vanilla description displays the final knockback against the
+        // weapon-type default. Replace that merged row with the original base
+        // row plus the actual added/removed affix row.
+        float typeDefault = __instance.defaultKnockBackForThisType(__instance.type.Value);
+        float finalKnockback = __instance.knockback.Value;
+        string mergedLine = FormatKnockbackLine(finalKnockback - typeDefault);
+        if (!string.IsNullOrEmpty(mergedLine))
+        {
+            __result = __result.Replace(mergedLine + Environment.NewLine, "")
+                               .Replace(mergedLine + "\n", "");
+        }
+
+        string baseLine = FormatKnockbackLine(affix.BaseKnockback - typeDefault);
+        string affixLine = affix.Weight == 0 ? "" : FormatKnockbackLine(affix.Weight / 10f, forceSign: true);
+
+        if (!string.IsNullOrEmpty(baseLine))
+            __result += baseLine + Environment.NewLine;
+        if (!string.IsNullOrEmpty(affixLine))
+            __result += affixLine + Environment.NewLine;
+
+        __result += affix.ToTooltipLines();
+    }
+
+    private static string FormatKnockbackLine(float delta, bool forceSign = false)
+    {
+        int amount = (int)Math.Ceiling(Math.Abs(delta) * 10f);
+        if (amount == 0)
+            return "";
+
+        string sign = delta < 0f ? "-" : (delta > 0f || forceSign ? "+" : "");
+        return Game1.content.LoadString(KnockbackTextKey, sign, amount);
     }
 }
