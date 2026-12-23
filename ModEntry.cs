@@ -142,8 +142,8 @@ internal sealed class WeaponForgeMenu : IClickableMenu
     private readonly List<ModEntry.WeaponChoice> allChoices;
     private readonly string[] labels =
     {
-        "速度", "重量（击退距离）", "防御", "精准", "攻击范围",
-        "暴击率加成", "暴击威力加成", "最低伤害", "最高伤害"
+        "速度加成", "重量加成（击退距离）", "防御加成", "精准加成", "攻击范围加成",
+        "暴击率加成", "暴击威力加成", "最低伤害加成", "最高伤害加成"
     };
     private readonly int[] values = new int[9];
     private int category = 3; // 0 剑，1 匕首，2 棍棒，3 全部
@@ -198,17 +198,13 @@ internal sealed class WeaponForgeMenu : IClickableMenu
         if (choices.Count == 0)
         {
             selected = 0;
-            values[7] = 0;
-            values[8] = 0;
+            Array.Clear(values);
             return;
         }
 
         selected = Math.Clamp(selected, 0, choices.Count - 1);
-        if (ItemRegistry.Create("(W)" + choices[selected].Id) is MeleeWeapon weapon)
-        {
-            values[7] = weapon.minDamage.Value;
-            values[8] = weapon.maxDamage.Value;
-        }
+        // All controls represent additional affixes; zero means leave the vanilla stat untouched.
+        Array.Clear(values);
     }
 
     private void ChangeCategory(int next)
