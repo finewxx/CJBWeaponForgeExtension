@@ -1,0 +1,9 @@
+{
+  "Name": "CJB Weapon Forge Extension",
+  "Author": "ChatGPT",
+  "Version": "%ProjectVersion%",
+  "Description": "An F8 in-game panel for creating vanilla melee weapons with custom stats.",
+  "UniqueID": "ChatGPT.CJBWeaponForgeExtension",
+  "EntryDll": "CJBWeaponForgeExtension.dll",
+  "MinimumApiVersion": "4.1.10"
+}
