@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using HarmonyLib;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.GameData.Weapons;
@@ -11,9 +12,21 @@ namespace CJBWeaponForgeExtension;
 public sealed class ModEntry : Mod
 {
     private readonly List<WeaponChoice> weapons = new();
+    private Harmony? harmony;
 
     public override void Entry(IModHelper helper)
     {
+        harmony = new Harmony(ModManifest.UniqueID);
+        try
+        {
+            WeaponForgeAffixPatches.Apply(harmony);
+            Monitor.Log("已安装额外洗练词条详情补丁。", LogLevel.Info);
+        }
+        catch (Exception ex)
+        {
+            Monitor.Log("安装洗练词条详情补丁失败：" + ex, LogLevel.Error);
+        }
+
         helper.Events.GameLoop.SaveLoaded += (_, _) => LoadVanillaWeapons();
         helper.Events.Input.ButtonsChanged += OnButtonsChanged;
     }
@@ -75,25 +88,25 @@ public sealed class ModEntry : Mod
                 return;
             }
 
-            // 这些字段就是原版近战武器详情所读取的属性；不要只改面板上的预览文字。
-            weapon.speed.Value = stats.Speed;
-
-            float defaultKnockback = weapon.defaultKnockBackForThisType(weapon.type.Value);
-            float targetKnockback = Math.Max(0f, defaultKnockback + stats.Weight / 10f);
-            weapon.knockback.Value = targetKnockback;
-
-            weapon.addedDefense.Value = stats.Defense;
-            weapon.addedPrecision.Value = stats.Precision;
-            weapon.addedAreaOfEffect.Value = stats.Area;
-            weapon.critChance.Value = Math.Clamp(0.02f + stats.CritChance * 0.02f, 0f, 1f);
-            weapon.critMultiplier.Value = Math.Max(0f, 3f + stats.CritPower * 0.02f);
-            weapon.minDamage.Value = stats.MinDamage;
-            weapon.maxDamage.Value = stats.MaxDamage;
+            // 将洗练结果作为独立词条保存，并在原始武器数值上叠加效果。
+            // 不再用面板数值覆盖白板武器的数据。
+            var affix = new WeaponForgeAffixData
+            {
+                Speed = stats.Speed,
+                Weight = stats.Weight,
+                Defense = stats.Defense,
+                Precision = stats.Precision,
+                Area = stats.Area,
+                CritChance = stats.CritChance,
+                CritPower = stats.CritPower,
+                MinDamage = stats.MinDamage,
+                MaxDamage = stats.MaxDamage
+            };
+            WeaponForgeAffixData.Apply(weapon, affix);
 
             Monitor.Log(
-                $"生成武器诊断：ID={id}, type={weapon.type.Value}, 默认击退={defaultKnockback:0.###}, " +
-                $"设定击退={targetKnockback:0.###}, 实际击退={weapon.knockback.Value:0.###}, " +
-                $"重量调整={stats.Weight}",
+                $"生成武器词条：ID={id}, 原始属性保留，新增词条={System.Text.Json.JsonSerializer.Serialize(affix)}，" +
+                $"实际击退={weapon.knockback.Value:0.###}",
                 LogLevel.Info
             );
 
