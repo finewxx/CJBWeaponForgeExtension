@@ -123,10 +123,10 @@ internal static class WeaponForgeAffixPatches
             prefix: new HarmonyMethod(typeof(WeaponForgeAffixPatches), nameof(BeforeDrawTooltip)),
             postfix: new HarmonyMethod(typeof(WeaponForgeAffixPatches), nameof(AfterDrawTooltip)));
         harmony.Patch(categories, postfix: new HarmonyMethod(
-            typeof(WeaponForgeAffixPatches), nameof.AfterGetNumberOfDescriptionCategories));
+            typeof(WeaponForgeAffixPatches), nameof(AfterGetNumberOfDescriptionCategories)));
     }
 
-    private static void BeforeDrawTooltip(MeleeWeapon __instance, out TooltipState __state)
+    private static void BeforeDrawTooltip(MeleeWeapon __instance, out TooltipState? __state)
     {
         __state = null;
         var affix = WeaponForgeAffixData.Read(__instance);
@@ -161,7 +161,7 @@ internal static class WeaponForgeAffixPatches
     private static void AfterDrawTooltip(
         MeleeWeapon __instance, SpriteBatch spriteBatch, ref int x, ref int y,
         SpriteFont font, float alpha, System.Text.StringBuilder overrideText,
-        TooltipState __state)
+        TooltipState? __state)
     {
         if (__state is null)
             return;
