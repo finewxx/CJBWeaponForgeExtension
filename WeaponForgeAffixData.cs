@@ -110,7 +110,11 @@ internal static class WeaponForgeAffixPatches
         // row plus the actual added/removed affix row.
         float typeDefault = __instance.defaultKnockBackForThisType(__instance.type.Value);
         float finalKnockback = __instance.knockback.Value;
-        string mergedLine = FormatKnockbackLine(finalKnockback - typeDefault);
+        // Match the vanilla formatter exactly for the merged row before replacing it.
+        float mergedDelta = finalKnockback - typeDefault;
+        int mergedAmount = (int)Math.Ceiling(Math.Abs(mergedDelta) * 10f);
+        string mergedSign = finalKnockback > typeDefault ? "+" : "";
+        string mergedLine = mergedAmount == 0 ? "" : Game1.content.LoadString(KnockbackTextKey, mergedSign, mergedAmount);
         if (!string.IsNullOrEmpty(mergedLine))
         {
             __result = __result.Replace(mergedLine + Environment.NewLine, "")
