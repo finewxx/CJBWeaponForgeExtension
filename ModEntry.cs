@@ -88,6 +88,15 @@ public sealed class ModEntry : Mod
                 return;
             }
 
+            // Validate the final damage range against this weapon's actual vanilla base stats.
+            int finalMinDamage = weapon.minDamage.Value + stats.MinDamage;
+            int finalMaxDamage = weapon.maxDamage.Value + stats.MaxDamage;
+            if (finalMinDamage < 0 || finalMaxDamage < finalMinDamage)
+            {
+                Game1.addHUDMessage(new HUDMessage("伤害范围无效：最终最高伤害不能低于最终最低伤害，且伤害不能为负数。", HUDMessage.error_type));
+                return;
+            }
+
             // 将洗练结果作为独立词条保存，并在原始武器数值上叠加效果。
             // 不再用面板数值覆盖白板武器的数据。
             var affix = new WeaponForgeAffixData
@@ -267,13 +276,6 @@ internal sealed class WeaponForgeMenu : IClickableMenu
 
         if (CreateButton.Contains(x, y) && choices.Count > 0)
         {
-            if (values[7] < 0 || values[8] < values[7])
-            {
-                status = "伤害范围无效：最高伤害不能小于最低伤害。";
-                Game1.playSound("cancel");
-                return;
-            }
-
             mod.CreateWeapon(choices[selected].Id, new WeaponForgeStats
             {
                 Speed = values[0],
