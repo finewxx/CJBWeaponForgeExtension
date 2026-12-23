@@ -29,7 +29,7 @@ public sealed class ModEntry : Mod
                 try
                 {
                     if (ItemRegistry.Create("(W)" + id) is MeleeWeapon weapon)
-                        weapons.Add(new WeaponChoice(id, weapon.DisplayName));
+                        weapons.Add(new WeaponChoice(id, weapon.DisplayName, weapon.type.Value));
                 }
                 catch (Exception ex)
                 {
@@ -76,7 +76,9 @@ public sealed class ModEntry : Mod
             }
 
             weapon.speed.Value = stats.Speed;
-            weapon.knockback.Value = weapon.defaultKnockBackForThisType(weapon.type.Value) + stats.Weight / 10f;
+            // 正数增加击退距离，负数缩短击退距离；0 保持原版值。
+            weapon.knockback.Value = Math.Max(0f,
+                weapon.defaultKnockBackForThisType(weapon.type.Value) + stats.Weight / 10f);
             weapon.addedDefense.Value = stats.Defense;
             weapon.addedPrecision.Value = stats.Precision;
             weapon.addedAreaOfEffect.Value = stats.Area;
@@ -95,7 +97,7 @@ public sealed class ModEntry : Mod
         }
     }
 
-    internal sealed record WeaponChoice(string Id, string Name);
+    internal sealed record WeaponChoice(string Id, string Name, int Type);
 }
 
 internal sealed class WeaponForgeStats
@@ -114,29 +116,44 @@ internal sealed class WeaponForgeStats
 internal sealed class WeaponForgeMenu : IClickableMenu
 {
     private readonly ModEntry mod;
-    private readonly List<ModEntry.WeaponChoice> choices;
-    private readonly string[] labels = { "速度", "重量/击退", "防御", "精准", "攻击范围", "暴击率加成", "暴击威力加成", "最低伤害", "最高伤害" };
+    private readonly List<ModEntry.WeaponChoice> allChoices;
+    private readonly string[] labels = { "速度", "重量（击退距离）", "防御", "精准", "攻击范围", "暴击率加成", "暴击威力加成", "最低伤害", "最高伤害" };
     private readonly int[] values = new int[9];
+    private int category = 3; // 0 剑，1 匕首，2 棍棒，3 全部
     private int selected;
-    private string status = "选择武器并调整属性，点击生成放入背包。";
+    private int listOffset;
+    private string status = "选择武器并调整属性。";
+    private const int PanelWidth = 1000;
+    private const int PanelHeight = 700;
+    private const int RowHeight = 38;
+    private const int VisibleWeapons = 7;
 
-    private const int PanelWidth = 900;
-    private const int PanelHeight = 650;
-    private const int RowHeight = 40;
+    private IEnumerable<ModEntry.WeaponChoice> Filtered =>
+        category == 3 ? allChoices :
+        allChoices.Where(p => p.Type == category);
+
+    private List<ModEntry.WeaponChoice> CurrentChoices => Filtered.ToList();
 
     public WeaponForgeMenu(ModEntry mod, List<ModEntry.WeaponChoice> choices)
         : base(0, 0, PanelWidth, PanelHeight, true)
     {
         this.mod = mod;
-        this.choices = choices;
-        xPositionOnScreen = (Game1.uiViewport.Width - PanelWidth) / 2;
-        yPositionOnScreen = (Game1.uiViewport.Height - PanelHeight) / 2;
+        allChoices = choices;
+        xPositionOnScreen = Math.Max(0, (Game1.uiViewport.Width - PanelWidth) / 2);
+        yPositionOnScreen = Math.Max(0, (Game1.uiViewport.Height - PanelHeight) / 2);
         ResetDamageDefaults();
     }
 
+    private Rectangle CategoryButton(int index) =>
+        new(xPositionOnScreen + 170 + index * 185, yPositionOnScreen + 78, 165, 48);
+    private Rectangle CreateButton => new(xPositionOnScreen + 390, yPositionOnScreen + 620, 230, 58);
+    private Rectangle CloseButton => new(xPositionOnScreen + 940, yPositionOnScreen + 16, 42, 40);
+
     private void ResetDamageDefaults()
     {
-        if (choices.Count == 0) return;
+        var choices = CurrentChoices;
+        if (choices.Count == 0) { selected = 0; values[7] = 0; values[8] = 0; return; }
+        selected = Math.Clamp(selected, 0, choices.Count - 1);
         if (ItemRegistry.Create("(W)" + choices[selected].Id) is MeleeWeapon weapon)
         {
             values[7] = weapon.minDamage.Value;
@@ -144,36 +161,42 @@ internal sealed class WeaponForgeMenu : IClickableMenu
         }
     }
 
-    private Rectangle PreviousButton => new(xPositionOnScreen + 280, yPositionOnScreen + 100, 44, 38);
-    private Rectangle NextButton => new(xPositionOnScreen + 576, yPositionOnScreen + 100, 44, 38);
-    private Rectangle CreateButton => new(xPositionOnScreen + 610, yPositionOnScreen + 555, 190, 58);
-    private Rectangle CloseButton => new(xPositionOnScreen + 820, yPositionOnScreen + 18, 48, 42);
+    private void ChangeCategory(int next)
+    {
+        category = next;
+        selected = 0;
+        listOffset = 0;
+        ResetDamageDefaults();
+        Game1.playSound("shwip");
+    }
 
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
         base.receiveLeftClick(x, y, playSound);
         if (CloseButton.Contains(x, y)) { exitThisMenu(); return; }
 
-        if (PreviousButton.Contains(x, y) && choices.Count > 0)
+        for (int i = 0; i < 4; i++)
+            if (CategoryButton(i).Contains(x, y)) { ChangeCategory(i); return; }
+
+        var choices = CurrentChoices;
+        for (int i = 0; i < VisibleWeapons; i++)
         {
-            selected = (selected - 1 + choices.Count) % choices.Count;
-            ResetDamageDefaults();
-            Game1.playSound("shwip");
-            return;
-        }
-        if (NextButton.Contains(x, y) && choices.Count > 0)
-        {
-            selected = (selected + 1) % choices.Count;
-            ResetDamageDefaults();
-            Game1.playSound("shwip");
-            return;
+            Rectangle itemRect = new(xPositionOnScreen + 28, yPositionOnScreen + 190 + i * 48, 260, 44);
+            int index = listOffset + i;
+            if (itemRect.Contains(x, y) && index < choices.Count)
+            {
+                selected = index;
+                ResetDamageDefaults();
+                Game1.playSound("shwip");
+                return;
+            }
         }
 
         for (int i = 0; i < labels.Length; i++)
         {
-            int rowY = yPositionOnScreen + 160 + i * RowHeight;
-            Rectangle minus = new(xPositionOnScreen + 570, rowY, 38, 34);
-            Rectangle plus = new(xPositionOnScreen + 720, rowY, 38, 34);
+            int rowY = yPositionOnScreen + 185 + i * RowHeight;
+            Rectangle minus = new(xPositionOnScreen + 690, rowY, 36, 32);
+            Rectangle plus = new(xPositionOnScreen + 835, rowY, 36, 32);
             if (minus.Contains(x, y)) { values[i]--; Game1.playSound("shwip"); return; }
             if (plus.Contains(x, y)) { values[i]++; Game1.playSound("shwip"); return; }
         }
@@ -200,8 +223,11 @@ internal sealed class WeaponForgeMenu : IClickableMenu
 
     public override void receiveScrollWheelAction(int direction)
     {
+        var choices = CurrentChoices;
         if (choices.Count == 0) return;
-        selected = (selected + (direction < 0 ? 1 : -1) + choices.Count) % choices.Count;
+        selected = Math.Clamp(selected + (direction < 0 ? 1 : -1), 0, choices.Count - 1);
+        if (selected < listOffset) listOffset = selected;
+        if (selected >= listOffset + VisibleWeapons) listOffset = selected - VisibleWeapons + 1;
         ResetDamageDefaults();
     }
 
@@ -209,34 +235,66 @@ internal sealed class WeaponForgeMenu : IClickableMenu
     {
         b.Draw(Game1.fadeToBlackRect, Game1.graphics.GraphicsDevice.Viewport.Bounds, Color.Black * 0.55f);
         IClickableMenu.drawTextureBox(b, xPositionOnScreen, yPositionOnScreen, PanelWidth, PanelHeight, Color.White);
-        b.DrawString(Game1.dialogueFont, "武器锻造控制面板", new Vector2(xPositionOnScreen + 36, yPositionOnScreen + 24), Game1.textColor);
+        b.DrawString(Game1.dialogueFont, "CJB 武器洗练扩展", new Vector2(xPositionOnScreen + 34, yPositionOnScreen + 22), Game1.textColor);
         IClickableMenu.drawTextureBox(b, CloseButton.X, CloseButton.Y, CloseButton.Width, CloseButton.Height, Color.White);
-        b.DrawString(Game1.dialogueFont, "×", new Vector2(CloseButton.X + 13, CloseButton.Y + 3), Game1.textColor);
+        b.DrawString(Game1.dialogueFont, "×", new Vector2(CloseButton.X + 10, CloseButton.Y + 1), Color.Firebrick);
 
-        b.DrawString(Game1.smallFont, "选择原版近战武器（鼠标滚轮或左右按钮切换）", new Vector2(xPositionOnScreen + 38, yPositionOnScreen + 82), Game1.textColor);
-        IClickableMenu.drawTextureBox(b, PreviousButton.X, PreviousButton.Y, PreviousButton.Width, PreviousButton.Height, Color.White);
-        IClickableMenu.drawTextureBox(b, NextButton.X, NextButton.Y, NextButton.Width, NextButton.Height, Color.White);
-        b.DrawString(Game1.dialogueFont, "‹", new Vector2(PreviousButton.X + 12, PreviousButton.Y - 1), Game1.textColor);
-        b.DrawString(Game1.dialogueFont, "›", new Vector2(NextButton.X + 12, NextButton.Y - 1), Game1.textColor);
-        string weaponName = choices.Count == 0 ? "没有读取到近战武器" : choices[selected].Name + "  (W)" + choices[selected].Id;
-        b.DrawString(Game1.dialogueFont, weaponName, new Vector2(xPositionOnScreen + 340, yPositionOnScreen + 105), Game1.textColor);
+        string[] tabs = { "剑", "匕首", "棍棒", "全部" };
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            Rectangle r = CategoryButton(i);
+            IClickableMenu.drawTextureBox(b, r.X, r.Y, r.Width, r.Height, i == category ? Color.Gold : Color.White);
+            b.DrawString(Game1.dialogueFont, tabs[i], new Vector2(r.X + 48, r.Y + 8), Game1.textColor);
+        }
+
+        b.DrawString(Game1.dialogueFont, "选择武器", new Vector2(xPositionOnScreen + 35, yPositionOnScreen + 145), Game1.textColor);
+        b.DrawString(Game1.dialogueFont, "洗练属性", new Vector2(xPositionOnScreen + 340, yPositionOnScreen + 145), Game1.textColor);
+        b.DrawString(Game1.dialogueFont, "属性预览", new Vector2(xPositionOnScreen + 735, yPositionOnScreen + 145), Game1.textColor);
+
+        var choices = CurrentChoices;
+        for (int i = 0; i < VisibleWeapons; i++)
+        {
+            int index = listOffset + i;
+            Rectangle r = new(xPositionOnScreen + 28, yPositionOnScreen + 190 + i * 48, 260, 44);
+            if (index < choices.Count)
+            {
+                IClickableMenu.drawTextureBox(b, r.X, r.Y, r.Width, r.Height, index == selected ? Color.Gold : Color.White);
+                b.DrawString(Game1.dialogueFont, choices[index].Name, new Vector2(r.X + 12, r.Y + 7), Game1.textColor);
+            }
+        }
+        if (choices.Count == 0)
+            b.DrawString(Game1.smallFont, "此分类没有武器", new Vector2(xPositionOnScreen + 45, yPositionOnScreen + 205), Game1.textColor);
 
         for (int i = 0; i < labels.Length; i++)
         {
-            int rowY = yPositionOnScreen + 160 + i * RowHeight;
-            b.DrawString(Game1.smallFont, labels[i], new Vector2(xPositionOnScreen + 70, rowY + 6), Game1.textColor);
-            IClickableMenu.drawTextureBox(b, xPositionOnScreen + 570, rowY, 38, 34, Color.White);
-            IClickableMenu.drawTextureBox(b, xPositionOnScreen + 720, rowY, 38, 34, Color.White);
-            b.DrawString(Game1.dialogueFont, "−", new Vector2(xPositionOnScreen + 579, rowY - 1), Game1.textColor);
-            b.DrawString(Game1.dialogueFont, "+", new Vector2(xPositionOnScreen + 730, rowY - 1), Game1.textColor);
-            string value = i == 1 ? (values[i] >= 0 ? "+" : "") + values[i] : values[i].ToString();
-            b.DrawString(Game1.dialogueFont, value, new Vector2(xPositionOnScreen + 640, rowY + 2), Game1.textColor);
+            int rowY = yPositionOnScreen + 185 + i * RowHeight;
+            b.DrawString(Game1.smallFont, labels[i], new Vector2(xPositionOnScreen + 330, rowY + 7), Game1.textColor);
+            IClickableMenu.drawTextureBox(b, xPositionOnScreen + 690, rowY, 36, 32, Color.White);
+            IClickableMenu.drawTextureBox(b, xPositionOnScreen + 835, rowY, 36, 32, Color.White);
+            b.DrawString(Game1.dialogueFont, "−", new Vector2(xPositionOnScreen + 699, rowY), Game1.textColor);
+            b.DrawString(Game1.dialogueFont, "+", new Vector2(xPositionOnScreen + 844, rowY), Game1.textColor);
+            string value = i == 1 ? (values[i] > 0 ? "+" : "") + values[i] : (values[i] > 0 ? "+" : "") + values[i];
+            Color valueColor = values[i] > 0 ? Color.MediumPurple : values[i] < 0 ? Color.ForestGreen : Game1.textColor;
+            b.DrawString(Game1.dialogueFont, value, new Vector2(xPositionOnScreen + 755, rowY + 2), valueColor);
         }
 
-        b.DrawString(Game1.smallFont, "暴击率/威力每点增加 2%；重量每点改变 0.1 击退。", new Vector2(xPositionOnScreen + 70, yPositionOnScreen + 590), Game1.textColor);
-        b.DrawString(Game1.smallFont, status, new Vector2(xPositionOnScreen + 70, yPositionOnScreen + 620), Game1.textColor);
+        IClickableMenu.drawTextureBox(b, xPositionOnScreen + 720, yPositionOnScreen + 190, 250, 360, Color.White);
+        string selectedName = choices.Count == 0 ? "未选择武器" : choices[selected].Name;
+        b.DrawString(Game1.dialogueFont, selectedName, new Vector2(xPositionOnScreen + 750, yPositionOnScreen + 210), Game1.textColor);
+        b.DrawString(Game1.smallFont, "加成预览", new Vector2(xPositionOnScreen + 750, yPositionOnScreen + 255), Game1.textColor);
+        for (int i = 0; i < labels.Length; i++)
+        {
+            Color c = values[i] > 0 ? Color.MediumPurple : values[i] < 0 ? Color.ForestGreen : Game1.textColor;
+            string v = (values[i] > 0 ? "+" : "") + values[i];
+            b.DrawString(Game1.smallFont, labels[i] + "：" + v, new Vector2(xPositionOnScreen + 742, yPositionOnScreen + 285 + i * 28), c);
+        }
+
+        IClickableMenu.drawTextureBox(b, xPositionOnScreen + 28, yPositionOnScreen + 555, 940, 52, Color.White);
+        b.DrawString(Game1.smallFont, "重量（击退）：负数缩短敌人被击退的距离；正数增加击退距离；0 保持原版效果。", new Vector2(xPositionOnScreen + 48, yPositionOnScreen + 568), Game1.textColor);
+        b.DrawString(Game1.smallFont, status, new Vector2(xPositionOnScreen + 35, yPositionOnScreen + 625), Game1.textColor);
         IClickableMenu.drawTextureBox(b, CreateButton.X, CreateButton.Y, CreateButton.Width, CreateButton.Height, Color.White);
-        b.DrawString(Game1.dialogueFont, "生成到背包", new Vector2(CreateButton.X + 24, CreateButton.Y + 12), Game1.textColor);
+        b.DrawString(Game1.dialogueFont, "生成武器", new Vector2(CreateButton.X + 52, CreateButton.Y + 12), Game1.textColor);
+        b.DrawString(Game1.smallFont, "生成后放入背包", new Vector2(xPositionOnScreen + 45, yPositionOnScreen + 638), Game1.textColor);
         drawMouse(b);
     }
 }
