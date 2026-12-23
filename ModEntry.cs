@@ -20,7 +20,7 @@ public sealed class ModEntry : Mod
         try
         {
             WeaponForgeAffixPatches.Apply(harmony);
-            Monitor.Log("已安装额外洗练词条详情补丁。", LogLevel.Info);
+            Monitor.Log("已安装武器属性重算兼容补丁（不修改原版详情显示）。", LogLevel.Info);
         }
         catch (Exception ex)
         {
