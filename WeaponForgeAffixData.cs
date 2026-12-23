@@ -193,7 +193,7 @@ internal static class WeaponForgeAffixPatches
         if (string.IsNullOrEmpty(line))
             return;
         text = text.Replace(line + Environment.NewLine, "", StringComparison.Ordinal)
-                   .Replace(line + "\\n", "", StringComparison.Ordinal);
+                   .Replace(line + "\n", "", StringComparison.Ordinal);
     }
 
     private static string FormatKnockback(float delta)
@@ -204,8 +204,4 @@ internal static class WeaponForgeAffixPatches
             (int)Math.Ceiling(Math.Abs(delta) * 10f));
     }
 
-    private static void AppendIf(string ignored, ref string result, string line)
-    {
-        result += line + Environment.NewLine;
-    }
 }
