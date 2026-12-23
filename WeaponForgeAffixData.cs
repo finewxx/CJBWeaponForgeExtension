@@ -187,31 +187,45 @@ internal static class WeaponForgeAffixPatches
         if (affix is not null)
         {
             float typeDefault = __instance.defaultKnockBackForThisType(__instance.type.Value);
-            int finalRows = CountVanillaStatRows(
-                __instance.minDamage.Value, __instance.maxDamage.Value, __instance.speed.Value,
-                __instance.addedAreaOfEffect.Value, __instance.addedPrecision.Value,
-                __instance.addedDefense.Value, __instance.critChance.Value,
-                __instance.critMultiplier.Value, __instance.knockback.Value, typeDefault);
-            int baseRows = CountVanillaStatRows(
-                affix.BaseMinDamage, affix.BaseMaxDamage, affix.BaseSpeed,
-                affix.BaseArea, affix.BasePrecision, affix.BaseDefense,
+            int finalCategories = CountVanillaCategories(
+                __instance.type.Value, __instance.speed.Value, __instance.addedDefense.Value,
+                __instance.critChance.Value, __instance.critMultiplier.Value,
+                __instance.knockback.Value, typeDefault);
+            int baseCategories = CountVanillaCategories(
+                __instance.type.Value, affix.BaseSpeed, affix.BaseDefense,
                 affix.BaseCritChance, affix.BaseCritPower, affix.BaseKnockback, typeDefault);
-            __result += baseRows - finalRows + affix.TooltipRowCount;
+            __result += baseCategories - finalCategories + affix.TooltipRowCount;
         }
     }
 
-    private static int CountVanillaStatRows(
-        int minDamage, int maxDamage, int speed, int area, int precision, int defense,
-        float critChance, float critPower, float knockback, float typeDefault)
+    // Mirrors vanilla MeleeWeapon.getNumberOfDescriptionCategories().
+    // It is not a count of description text rows: area and precision are
+    // intentionally omitted by the game's own method.
+    private static int CountVanillaCategories(
+        int weaponType, int speed, int defense, float critChance,
+        float critPower, float knockback, float typeDefault)
     {
-        int count = 1; // damage range is always displayed
-        if (speed != 0) count++;
-        if (area > 0) count++;
-        if (precision > 0) count++;
-        if (defense > 0) count++;
-        if (critChance / 0.02f >= 2f) count++;
-        if ((critPower - 3f) / 0.02f >= 1f) count++;
-        if (knockback != typeDefault) count++;
+        int count = 1;
+        if (speed != (weaponType == 2 ? -8 : 0))
+            count++;
+        if (defense > 0)
+            count++;
+
+        float effectiveCritChance = critChance;
+        if (weaponType == 1)
+        {
+            effectiveCritChance += 0.005f;
+            effectiveCritChance *= 1.12f;
+        }
+        if (effectiveCritChance / 0.02f >= 1.100000023841858f)
+            count++;
+        if ((critPower - 3f) / 0.02f >= 1f)
+            count++;
+        if (knockback != typeDefault)
+            count++;
+
+        // The DiamondEnchantment category is unchanged, so it cancels
+        // when comparing the original and modified category counts.
         return count;
     }
 
