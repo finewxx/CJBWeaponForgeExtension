@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using HarmonyLib;
 using StardewValley;
 using StardewValley.Tools;
@@ -194,7 +196,7 @@ internal static class WeaponForgeAffixPatches
         if (a.MinDamage != 0 || a.MaxDamage != 0)
             DrawRow(b, ref y, x, font, alpha, new Rectangle(120, 428, 10, 10),
                 Game1.content.LoadString("Strings\\\\UI:ItemHover_Damage",
-                    a.BaseMinDamage + a.MinDamage, a.BaseMaxDamage + a.MaxDamage));
+                    (a.MinDamage > 0 ? "+" : "") + a.MinDamage, (a.MaxDamage > 0 ? "+" : "") + a.MaxDamage));
 
         if (a.Speed != 0)
         {
@@ -205,7 +207,7 @@ internal static class WeaponForgeAffixPatches
         }
         if (a.Defense != 0)
             DrawRow(b, ref y, x, font, alpha, new Rectangle(110, 428, 10, 10),
-                Game1.content.LoadString("Strings\\\\UI:ItemHover_DefenseBonus", a.BaseDefense + a.Defense));
+                Game1.content.LoadString("Strings\\\\UI:ItemHover_DefenseBonus", a.Defense));
 
         if (a.CritChance != 0)
             DrawRow(b, ref y, x, font, alpha, new Rectangle(40, 428, 10, 10),
