@@ -104,81 +104,153 @@ internal sealed class WeaponForgeAffixData
 
 internal static class WeaponForgeAffixPatches
 {
-    internal static void Apply(Harmony harmony)
+    private sealed class TooltipState
     {
-        var description = AccessTools.Method(typeof(MeleeWeapon), "getDescription");
-        var categories = AccessTools.Method(typeof(MeleeWeapon), "getNumberOfDescriptionCategories");
-        if (description is null || categories is null)
-            throw new MissingMethodException("Could not find vanilla melee weapon tooltip methods.");
-
-        harmony.Patch(description, postfix: new HarmonyMethod(
-            typeof(WeaponForgeAffixPatches), nameof(AfterGetDescription)));
-        harmony.Patch(categories, postfix: new HarmonyMethod(
-            typeof(WeaponForgeAffixPatches), nameof(AfterGetNumberOfDescriptionCategories)));
+        public int MinDamage, MaxDamage, Speed, Defense, Precision, Area;
+        public float Knockback, CritChance, CritPower;
     }
 
-    private static void AfterGetDescription(MeleeWeapon __instance, ref string __result)
+    internal static void Apply(Harmony harmony)
     {
+        var draw = AccessTools.Method(typeof(MeleeWeapon), "drawTooltip");
+        var categories = AccessTools.Method(typeof(MeleeWeapon), "getNumberOfDescriptionCategories");
+        if (draw is null || categories is null)
+            throw new MissingMethodException("Could not find vanilla melee weapon tooltip methods.");
+
+        harmony.Patch(draw,
+            prefix: new HarmonyMethod(typeof(WeaponForgeAffixPatches), nameof(BeforeDrawTooltip)),
+            postfix: new HarmonyMethod(typeof(WeaponForgeAffixPatches), nameof(AfterDrawTooltip)));
+        harmony.Patch(categories, postfix: new HarmonyMethod(
+            typeof(WeaponForgeAffixPatches), nameof.AfterGetNumberOfDescriptionCategories));
+    }
+
+    private static void BeforeDrawTooltip(MeleeWeapon __instance, out TooltipState __state)
+    {
+        __state = null;
         var affix = WeaponForgeAffixData.Read(__instance);
-        if (affix is null || affix.TooltipRowCount == 0)
+        if (affix is null)
             return;
 
-        // Remove the merged vanilla stat rows, then restore the original rows.
-        // This preserves the vanilla localized labels and ordering while ensuring
-        // the added forge rows remain visually separate.
-        RemoveLine(ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14132", __instance.minDamage.Value, __instance.maxDamage.Value));
-        RemoveLine(ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14134",
-            __instance.speed.Value > 0 ? "+" : "-", Math.Abs(__instance.speed.Value)));
-        RemoveLine(ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14136", __instance.addedAreaOfEffect.Value));
-        RemoveLine(ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14138", __instance.addedPrecision.Value));
-        RemoveLine(ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14140", __instance.addedDefense.Value));
-        RemoveLine(ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14142",
-            (int)(Math.Max(0f, __instance.critChance.Value) / 0.02f)));
-        RemoveLine(ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14144",
-            (int)((__instance.critMultiplier.Value - 3f) / 0.02f)));
-
-        float typeDefault = __instance.defaultKnockBackForThisType(__instance.type.Value);
-        float finalDelta = __instance.knockback.Value - typeDefault;
-        if (finalDelta != 0f)
+        __state = new TooltipState
         {
-            string sign = finalDelta > 0f ? "+" : "";
-            RemoveLine(ref __result, Game1.content.LoadString(
-                "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14140", sign,
-                (int)Math.Ceiling(Math.Abs(finalDelta) * 10f)));
+            MinDamage = __instance.minDamage.Value,
+            MaxDamage = __instance.maxDamage.Value,
+            Speed = __instance.speed.Value,
+            Knockback = __instance.knockback.Value,
+            Defense = __instance.addedDefense.Value,
+            Precision = __instance.addedPrecision.Value,
+            Area = __instance.addedAreaOfEffect.Value,
+            CritChance = __instance.critChance.Value,
+            CritPower = __instance.critMultiplier.Value
+        };
+
+        // Let the game's own renderer draw only the original white-board stats.
+        __instance.minDamage.Value = affix.BaseMinDamage;
+        __instance.maxDamage.Value = affix.BaseMaxDamage;
+        __instance.speed.Value = affix.BaseSpeed;
+        __instance.knockback.Value = affix.BaseKnockback;
+        __instance.addedDefense.Value = affix.BaseDefense;
+        __instance.addedPrecision.Value = affix.BasePrecision;
+        __instance.addedAreaOfEffect.Value = affix.BaseArea;
+        __instance.critChance.Value = affix.BaseCritChance;
+        __instance.critMultiplier.Value = affix.BaseCritPower;
+    }
+
+    private static void AfterDrawTooltip(
+        MeleeWeapon __instance, SpriteBatch spriteBatch, ref int x, ref int y,
+        SpriteFont font, float alpha, System.Text.StringBuilder overrideText,
+        TooltipState __state)
+    {
+        if (__state is null)
+            return;
+
+        try
+        {
+            var affix = WeaponForgeAffixData.Read(__instance);
+            if (affix is null || affix.TooltipRowCount == 0 || __instance.isScythe())
+                return;
+
+            DrawAffixRows(spriteBatch, ref x, ref y, font, alpha, __instance, affix);
+        }
+        finally
+        {
+            // Restore effective combat values immediately after rendering.
+            __instance.minDamage.Value = __state.MinDamage;
+            __instance.maxDamage.Value = __state.MaxDamage;
+            __instance.speed.Value = __state.Speed;
+            __instance.knockback.Value = __state.Knockback;
+            __instance.addedDefense.Value = __state.Defense;
+            __instance.addedPrecision.Value = __state.Precision;
+            __instance.addedAreaOfEffect.Value = __state.Area;
+            __instance.critChance.Value = __state.CritChance;
+            __instance.critMultiplier.Value = __state.CritPower;
+        }
+    }
+
+    private static void DrawAffixRows(
+        SpriteBatch b, ref int x, ref int y, SpriteFont font, float alpha,
+        MeleeWeapon weapon, WeaponForgeAffixData a)
+    {
+        if (a.MinDamage != 0 || a.MaxDamage != 0)
+            DrawRow(b, ref y, x, font, alpha, new Rectangle(120, 428, 10, 10),
+                Game1.content.LoadString("Strings\\\\UI:ItemHover_Damage",
+                    a.BaseMinDamage + a.MinDamage, a.BaseMaxDamage + a.MaxDamage));
+
+        if (a.Speed != 0)
+        {
+            int shown = a.Speed / 2;
+            DrawRow(b, ref y, x, font, alpha, new Rectangle(130, 428, 10, 10),
+                Game1.content.LoadString("Strings\\\\UI:ItemHover_Speed",
+                    (shown > 0 ? "+" : "") + shown));
+        }
+        if (a.Defense != 0)
+            DrawRow(b, ref y, x, font, alpha, new Rectangle(110, 428, 10, 10),
+                Game1.content.LoadString("Strings\\\\UI:ItemHover_DefenseBonus", a.BaseDefense + a.Defense));
+
+        if (a.CritChance != 0)
+            DrawRow(b, ref y, x, font, alpha, new Rectangle(40, 428, 10, 10),
+                Game1.content.LoadString("Strings\\\\UI:ItemHover_CritChanceBonus", a.CritChance));
+
+        if (a.CritPower != 0)
+            DrawRow(b, ref y, x, font, alpha, new Rectangle(160, 428, 10, 10),
+                Game1.content.LoadString("Strings\\\\UI:ItemHover_CritPowerBonus", a.CritPower));
+
+        if (a.Weight != 0)
+        {
+            string signed = (a.Weight > 0 ? "+" : "-") + Math.Abs(a.Weight);
+            DrawRow(b, ref y, x, font, alpha, new Rectangle(70, 428, 10, 10),
+                Game1.content.LoadString("Strings\\\\UI:ItemHover_Weight", signed));
         }
 
-        __result += Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14132", affix.BaseMinDamage, affix.BaseMaxDamage) + Environment.NewLine;
+        // Vanilla doesn't draw area/precision rows in MeleeWeapon.drawTooltip.
+        // Use the game's small secondary-affix marker so these configured values
+        // remain visible without pretending they are a vanilla weapon stat icon.
+        if (a.Area != 0)
+            DrawAffixMarkerRow(b, ref y, x, font, alpha, "攻击范围 +" + a.Area);
+        if (a.Precision != 0)
+            DrawAffixMarkerRow(b, ref y, x, font, alpha, "精准 +" + a.Precision);
+    }
 
-        if (affix.BaseSpeed != 0)
-            __result += Game1.content.LoadString("Strings\\StringsFromCSFiles:MeleeWeapon.cs.14134",
-                affix.BaseSpeed > 0 ? "+" : "-", Math.Abs(affix.BaseSpeed)) + Environment.NewLine;
-        if (affix.BaseArea > 0)
-            __result += Game1.content.LoadString("Strings\\StringsFromCSFiles:MeleeWeapon.cs.14136", affix.BaseArea) + Environment.NewLine;
-        if (affix.BasePrecision > 0)
-            __result += Game1.content.LoadString("Strings\\StringsFromCSFiles:MeleeWeapon.cs.14138", affix.BasePrecision) + Environment.NewLine;
-        if (affix.BaseDefense > 0)
-            __result += Game1.content.LoadString("Strings\\StringsFromCSFiles:MeleeWeapon.cs.14140", affix.BaseDefense) + Environment.NewLine;
-        if (affix.BaseCritChance / 0.02f >= 2f)
-            __result += Game1.content.LoadString("Strings\\StringsFromCSFiles:MeleeWeapon.cs.14142",
-                (int)(affix.BaseCritChance / 0.02f)) + Environment.NewLine;
-        if ((affix.BaseCritPower - 3f) / 0.02f >= 1f)
-            __result += Game1.content.LoadString("Strings\\StringsFromCSFiles:MeleeWeapon.cs.14144",
-                (int)((affix.BaseCritPower - 3f) / 0.02f)) + Environment.NewLine;
+    private static void DrawRow(SpriteBatch b, ref int y, int x, SpriteFont font,
+        float alpha, Rectangle icon, string text)
+    {
+        Utility.drawWithShadow(b, Game1.mouseCursors,
+            new Vector2(x + 16 + 4, y + 16 + 4), icon, Color.White, 0f,
+            Vector2.Zero, 4f, flipped: false, 1f);
+        Utility.drawTextWithShadow(b, text, font,
+            new Vector2(x + 16 + 52, y + 16 + 12), Game1.textColor * 0.9f * alpha);
+        y += (int)Math.Max(font.MeasureString("TT").Y, 48f);
+    }
 
-        float baseKnockbackDelta = affix.BaseKnockback - typeDefault;
-        if (baseKnockbackDelta != 0f)
-            __result += FormatKnockback(baseKnockbackDelta) + Environment.NewLine;
-
-        foreach (string line in affix.GetAffixTooltipLines())
-            __result += line + Environment.NewLine;
+    private static void DrawAffixMarkerRow(SpriteBatch b, ref int y, int x,
+        SpriteFont font, float alpha, string text)
+    {
+        Utility.drawWithShadow(b, Game1.mouseCursors_1_6,
+            new Vector2(x + 16 + 4, y + 16 + 4), new Rectangle(502, 430, 10, 10),
+            Color.White, 0f, Vector2.Zero, 4f, flipped: false, 1f);
+        Utility.drawTextWithShadow(b, text, font,
+            new Vector2(x + 16 + 52, y + 16 + 12), new Color(120, 50, 100) * 0.9f * alpha);
+        y += (int)Math.Max(font.MeasureString("TT").Y, 48f);
     }
 
     private static void AfterGetNumberOfDescriptionCategories(MeleeWeapon __instance, ref int __result)
@@ -198,51 +270,22 @@ internal static class WeaponForgeAffixPatches
         }
     }
 
-    // Mirrors vanilla MeleeWeapon.getNumberOfDescriptionCategories().
-    // It is not a count of description text rows: area and precision are
-    // intentionally omitted by the game's own method.
     private static int CountVanillaCategories(
         int weaponType, int speed, int defense, float critChance,
         float critPower, float knockback, float typeDefault)
     {
         int count = 1;
-        if (speed != (weaponType == 2 ? -8 : 0))
-            count++;
-        if (defense > 0)
-            count++;
-
+        if (speed != (weaponType == 2 ? -8 : 0)) count++;
+        if (defense > 0) count++;
         float effectiveCritChance = critChance;
         if (weaponType == 1)
         {
             effectiveCritChance += 0.005f;
             effectiveCritChance *= 1.12f;
         }
-        if (effectiveCritChance / 0.02f >= 1.100000023841858f)
-            count++;
-        if ((critPower - 3f) / 0.02f >= 1f)
-            count++;
-        if (knockback != typeDefault)
-            count++;
-
-        // The DiamondEnchantment category is unchanged, so it cancels
-        // when comparing the original and modified category counts.
+        if (effectiveCritChance / 0.02f >= 1.100000023841858f) count++;
+        if ((critPower - 3f) / 0.02f >= 1f) count++;
+        if (knockback != typeDefault) count++;
         return count;
     }
-
-    private static void RemoveLine(ref string text, string line)
-    {
-        if (string.IsNullOrEmpty(line))
-            return;
-        text = text.Replace(line + Environment.NewLine, "", StringComparison.Ordinal)
-                   .Replace(line + "\n", "", StringComparison.Ordinal);
-    }
-
-    private static string FormatKnockback(float delta)
-    {
-        string sign = delta > 0f ? "+" : "-";
-        return Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14140", sign,
-            (int)Math.Ceiling(Math.Abs(delta) * 10f));
-    }
-
 }
