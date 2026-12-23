@@ -154,8 +154,8 @@ internal static class WeaponForgeAffixPatches
                 (int)Math.Ceiling(Math.Abs(finalDelta) * 10f)));
         }
 
-        AppendIf(__result, ref __result, Game1.content.LoadString(
-            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14132", affix.BaseMinDamage, affix.BaseMaxDamage));
+        __result += Game1.content.LoadString(
+            "Strings\\StringsFromCSFiles:MeleeWeapon.cs.14132", affix.BaseMinDamage, affix.BaseMaxDamage) + Environment.NewLine;
 
         if (affix.BaseSpeed != 0)
             __result += Game1.content.LoadString("Strings\\StringsFromCSFiles:MeleeWeapon.cs.14134",
@@ -185,7 +185,34 @@ internal static class WeaponForgeAffixPatches
     {
         var affix = WeaponForgeAffixData.Read(__instance);
         if (affix is not null)
-            __result += affix.TooltipRowCount;
+        {
+            float typeDefault = __instance.defaultKnockBackForThisType(__instance.type.Value);
+            int finalRows = CountVanillaStatRows(
+                __instance.minDamage.Value, __instance.maxDamage.Value, __instance.speed.Value,
+                __instance.addedAreaOfEffect.Value, __instance.addedPrecision.Value,
+                __instance.addedDefense.Value, __instance.critChance.Value,
+                __instance.critMultiplier.Value, __instance.knockback.Value, typeDefault);
+            int baseRows = CountVanillaStatRows(
+                affix.BaseMinDamage, affix.BaseMaxDamage, affix.BaseSpeed,
+                affix.BaseArea, affix.BasePrecision, affix.BaseDefense,
+                affix.BaseCritChance, affix.BaseCritPower, affix.BaseKnockback, typeDefault);
+            __result += baseRows - finalRows + affix.TooltipRowCount;
+        }
+    }
+
+    private static int CountVanillaStatRows(
+        int minDamage, int maxDamage, int speed, int area, int precision, int defense,
+        float critChance, float critPower, float knockback, float typeDefault)
+    {
+        int count = 1; // damage range is always displayed
+        if (speed != 0) count++;
+        if (area > 0) count++;
+        if (precision > 0) count++;
+        if (defense > 0) count++;
+        if (critChance / 0.02f >= 2f) count++;
+        if ((critPower - 3f) / 0.02f >= 1f) count++;
+        if (knockback != typeDefault) count++;
+        return count;
     }
 
     private static void RemoveLine(ref string text, string line)
